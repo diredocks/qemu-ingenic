@@ -59,6 +59,7 @@ typedef struct IngenicAic
 
     struct {
         qemu_irq dma_req;
+        bool dma_req_level;
         int bitw;
 
         uint32_t fifo_wptr;

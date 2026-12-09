@@ -75,12 +75,32 @@ static void ingenic_aic_reset(Object *obj, ResetType type)
     s->out.bitw = 0;
     s->out.fifo_rptr = 0;
     s->out.fifo_wptr = 0;
+    s->out.dma_req_level = false;
+    qemu_irq_lower(s->out.dma_req);
 }
 
 uint32_t ingenic_aic_dma_tx_available(IngenicAic *s)
 {
     const uint32_t fifo_size = ARRAY_SIZE(s->out.fifo);
     return (fifo_size - 1 - s->out.fifo_wptr + s->out.fifo_rptr) % fifo_size;
+}
+
+// The AIC DMA TX request is a level line: it stays asserted while playback is
+// enabled and the FIFO has room for more samples, so the DMAC can pick up the
+// request whenever it becomes idle instead of only at the instant the FIFO was
+// drained.
+static void ingenic_aic_update_dma_req(IngenicAic *s)
+{
+    bool level = (s->reg.aiccr & BIT(1)) && ingenic_aic_dma_tx_available(s) > 0;
+    if (level == s->out.dma_req_level) {
+        return;
+    }
+    s->out.dma_req_level = level;
+    if (level) {
+        qemu_irq_raise(s->out.dma_req);
+    } else {
+        qemu_irq_lower(s->out.dma_req);
+    }
 }
 
 static void ingenic_aic_play_sample(IngenicAic *s, uint32_t v)
@@ -105,9 +125,7 @@ static void ingenic_aic_pcm_out_cb(void *opaque, int available)
     if (size) {
         trace_ingenic_aic_pcm_sample(available, size);
     }
-    if ((s->reg.aiccr & BIT(1)) && ingenic_aic_dma_tx_available(s) > 0) {
-        qemu_irq_pulse(s->out.dma_req);
-    }
+    ingenic_aic_update_dma_req(s);
 }
 
 static void ingenic_aic_aiccr_update(IngenicAic *s, uint32_t data)
@@ -155,6 +173,8 @@ static void ingenic_aic_aiccr_update(IngenicAic *s, uint32_t data)
             audio_be_set_active_out(s->audio_be, s->voice.out, false);
         }
     }
+
+    ingenic_aic_update_dma_req(s);
 }
 
 static void ingenic_aic_cdccr2_update(IngenicAic *s, uint32_t data)
@@ -257,6 +277,7 @@ static void ingenic_aic_write(void *opaque, hwaddr addr, uint64_t data, unsigned
         break;
     case REG_AICDR:
         ingenic_aic_play_sample(s, data);
+        ingenic_aic_update_dma_req(s);
         break;
     case REG_CDCCR1:
         s->reg.cdccr1 = data & 0x3f1f7f03;

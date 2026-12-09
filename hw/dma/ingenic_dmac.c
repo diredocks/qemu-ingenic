@@ -324,6 +324,14 @@ static void ingenic_dmac_channel_trigger(IngenicDmac *s, int dmac, int ch)
 
     if (size != 0) {
         s->dma[dmac].ch[ch].state = IngenicDmacChIdle;
+        if (req == INGENIC_DMAC_REQ_AIC_TX && likely(s->aic) &&
+            ingenic_aic_dma_tx_available(s->aic) > 0) {
+            // The AIC FIFO still has room, keep streaming. Waiting for a new
+            // request edge here would lose the request whenever the audio
+            // backend drains the FIFO while this channel is busy.
+            s->dma[dmac].ch[ch].state = IngenicDmacChTxfr;
+            qemu_bh_schedule(s->trigger_bh);
+        }
         return;
     }
 
