@@ -104,7 +104,9 @@ static void ingenic_aic_pcm_out_cb(void *opaque, int available)
     audio_be_write(s->audio_be, s->voice.out, &buffer[0], size);
     if (size) {
         trace_ingenic_aic_pcm_sample(available, size);
-        qemu_irq_raise(s->out.dma_req);
+    }
+    if ((s->reg.aiccr & BIT(1)) && ingenic_aic_dma_tx_available(s) > 0) {
+        qemu_irq_pulse(s->out.dma_req);
     }
 }
 
@@ -141,7 +143,7 @@ static void ingenic_aic_aiccr_update(IngenicAic *s, uint32_t data)
             audsettings as;
             as.nchannels = MIN(AUDIO_MAX_CHANNELS, 2);
             as.fmt = AUDIO_FORMAT_S32;
-            as.freq = s->srate;
+            as.freq = s->srate ? s->srate : 44100;
             as.big_endian = false;
             s->voice.out = audio_be_open_out(s->audio_be, s->voice.out,
                             TYPE_INGENIC_AIC ".out", s, &ingenic_aic_pcm_out_cb, &as);

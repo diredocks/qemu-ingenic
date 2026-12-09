@@ -289,6 +289,9 @@ IngenicJZ4755 *ingenic_jz4755_init(MachineState *machine)
     // Connect DMA requests
     qdev_connect_gpio_out(nand_rb_splitter, 1,
         qdev_get_gpio_in_named(DEVICE(dmac), "req-in", 1));
+    qdev_connect_gpio_out_named(DEVICE(aic), "dma-tx-req", 0,
+        qdev_get_gpio_in_named(DEVICE(dmac), "req-in", INGENIC_DMAC_REQ_AIC_TX));
+
 
     // 0x1fc00000 On-chip Boot ROM (8KiB)
     MemoryRegion *bootrom = g_new(MemoryRegion, 1);
